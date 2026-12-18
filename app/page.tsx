@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import * as k from "@/lib/kanban";
 import { AutoRefresh } from "./auto-refresh";
-import { Avatar, LABEL, Md, POLICY_LABEL, PriorityIcon, StatusIcon, ago, key, who } from "./ui";
+import { Avatar, LABEL, Md, POLICY_LABEL, PriorityIcon, StatusIcon, ago, hue, key, who } from "./ui";
 
 // Web = canal exclusivo de humanos. Aquí se hace la revisión humana.
 export const dynamic = "force-dynamic";
@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 const COOKIE = "kanban_token";
 const COLUMNS: k.Status[] = ["backlog", "ready", "in_progress", "blocked", "review", "human_review", "done"];
 const MOVABLE = ["backlog", "ready", "blocked"] as const;
-type Search = { error?: string; t?: string; f?: string; new?: string; p?: string };
+type Search = { error?: string; t?: string; f?: string; new?: string; np?: string; p?: string };
 
 async function me() {
   return k.actorFromToken("human", (await cookies()).get(COOKIE)?.value);
@@ -50,6 +50,8 @@ async function act(fd: FormData) {
           role: s("role") || undefined, review_policy: s("review_policy") as k.Policy, status: "ready",
         });
         q.delete("new");
+        q.delete("np");
+        q.set("p", t.project);
         q.set("t", String(t.id));
         break;
       }
@@ -83,11 +85,16 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
   const actor = await me();
   if (!actor) return <Login error={sp.error} />;
 
+  // Un tablero = un proyecto. Sin ?p= se abre el último proyecto con actividad.
+  const projects = await k.projects();
+  if (!(sp.p && k.PROJECT_RE.test(sp.p)) && projects[0]) {
+    redirect(`/?${new URLSearchParams({ ...sp, p: projects[0].name })}`);
+  }
   const proj = sp.p && k.PROJECT_RE.test(sp.p) ? sp.p : undefined;
-  const [open, done, events, projects] = await Promise.all([
-    k.listTasks({ project: proj }), k.listTasks({ status: "done", project: proj }), k.recentEvents(1000), k.projects(),
+  const [open, done, events] = await Promise.all([
+    proj ? k.listTasks({ project: proj }) : [], proj ? k.listTasks({ status: "done", project: proj }) : [], k.recentEvents(1000),
   ]);
-  if (proj && !projects.includes(proj)) projects.push(proj);
+  if (proj && !projects.some((x) => x.name === proj)) projects.push({ name: proj, open: 0, human_review: 0, updated_at: 0 });
   const all = [...open, ...done.slice(0, 30)];
   const byTask = Map.groupBy(events.toSorted((a, b) => a.id - b.id), (e) => e.task_id);
   const asked = new Set(all.filter((t) => k.pendingQuestion(byTask.get(t.id) ?? [])).map((t) => t.id));
@@ -108,7 +115,21 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
       <AutoRefresh />
       <aside className="side">
         <div className="ws"><span className="logo" aria-hidden="true">K</span> Kanban</div>
+        <nav aria-label="Proyectos">
+          <div className="side-label">Proyectos</div>
+          {projects.map((x) => (
+            <a key={x.name} href={nav({ f, p: x.name })} aria-current={proj === x.name ? "page" : undefined}>
+              <span className="dot" aria-hidden="true" style={{ background: `hsl(${hue(x.name)} 55% 50%)` }} /> {x.name}
+              {x.human_review > 0 ? <span className="badge" title="Esperan revisión humana">{x.human_review}</span> : <span className="count">{x.open}</span>}
+            </a>
+          ))}
+          <a href={`/?${new URLSearchParams({ ...(proj && { p: proj }), new: "1", np: "1" })}`}>
+            <svg className="ico" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 3v8M3 7h8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
+            Nuevo proyecto
+          </a>
+        </nav>
         <nav aria-label="Vistas">
+          {proj && <div className="side-label">{proj}</div>}
           <a href={nav({ p: proj })} aria-current={!f ? "page" : undefined}>
             <svg className="ico" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2.5h3v9H2zM5.5 2.5h3v6h-3zM9 2.5h3v4H9z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /></svg>
             Tablero <span className="count">{open.length}</span>
@@ -124,15 +145,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
             <svg className="ico" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.75" fill="none" stroke="currentColor" strokeWidth="1.3" /><path d="M5.4 5.6a1.7 1.7 0 1 1 2.4 1.5c-.5.3-.8.6-.8 1.1M7 10.1v.1" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>
             Preguntas {asked.size > 0 ? <span className="badge ask" title="Preguntas de agentes sin responder">{asked.size}</span> : <span className="count">0</span>}
           </a>
-        </nav>
-        <nav aria-label="Proyectos">
-          <div className="side-label">Proyectos</div>
-          <a href={nav({ f })} aria-current={!proj ? "page" : undefined}><span className="dot" aria-hidden="true" /> Todos</a>
-          {projects.map((x) => (
-            <a key={x} href={nav({ f, p: x })} aria-current={proj === x ? "page" : undefined}>
-              <span className="dot" aria-hidden="true" style={{ background: `hsl(${[...x].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 0)} 55% 50%)` }} /> {x}
-            </a>
-          ))}
         </nav>
         <div className="side-foot">
           <Avatar id={actor.id} size={22} />
@@ -168,11 +180,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
                   const n = (byTask.get(t.id) ?? []).filter((e) => e.kind === "comment" || e.kind.startsWith("note:")).length;
                   return (
                     <a key={t.id} className={`card${String(t.id) === sp.t ? " sel" : ""}`} href={href({ t: String(t.id) })}>
-                      <div className="card-top"><span className="key">{key(t.id)}</span><Avatar id={t.assignee} size={18} /></div>
+                      <div className="card-top"><span className="key">{key(t.id, t.project)}</span><Avatar id={t.assignee} size={18} /></div>
                       <div className="card-title">{t.title}</div>
                       <div className="card-meta">
                         <PriorityIcon p={t.priority} />
-                        {!proj && <span className="chip proj">{t.project}</span>}
                         {t.role && <span className="chip">{t.role}</span>}
                         {stale && <span className="chip warn">lease vencido</span>}
                         {asked.has(t.id) && <span className="chip ask">pregunta</span>}
@@ -194,7 +205,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
           <a className="scrim" href={href()} aria-label="Cerrar panel" />
           <section className="panel" aria-label="Detalle">
             {sp.error && <div className="toast" role="alert">{sp.error}</div>}
-            {detail ? <Detail {...detail} actor={actor} ret={ret} close={href()} /> : <NewTask ret={ret} close={href()} projects={projects} project={proj} />}
+            {detail ? <Detail {...detail} actor={actor} ret={ret} close={href()} /> : <NewTask ret={ret} close={href()} projects={projects.map((x) => x.name)} project={sp.np ? undefined : proj} />}
           </section>
         </>
       )}
@@ -203,10 +214,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
   );
 }
 
-function PanelHead({ crumb, close }: { crumb: string; close: string }) {
+function PanelHead({ project, crumb, close }: { project?: string; crumb: string; close: string }) {
   return (
     <header className="panel-head">
-      <span className="muted">Kanban</span><span className="muted">›</span><span>{crumb}</span>
+      <span className="muted">{project ?? "Kanban"}</span><span className="muted">›</span><span>{crumb}</span>
       <span className="grow" />
       <a className="icon-btn" href={close} aria-label="Cerrar">
         <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
@@ -221,7 +232,7 @@ function Detail({ task: t, events, actor, ret, close }: { task: k.Task; events: 
   const submitted = events.findLast((e) => e.kind === "submitted");
   return (
     <>
-      <PanelHead crumb={key(t.id)} close={close} />
+      <PanelHead project={t.project} crumb={key(t.id, t.project)} close={close} />
       <div className="panel-body">
         <article className="content">
           <h2 className="title">{t.title}</h2>
@@ -455,10 +466,11 @@ function Chatter({ t, events, reviewable, mine, ret }: { t: k.Task; events: k.Ev
   );
 }
 
+// Sin proyecto = "Nuevo proyecto": un proyecto nace con su primera tarea.
 function NewTask({ ret, close, projects, project }: { ret: string; close: string; projects: string[]; project?: string }) {
   return (
     <>
-      <PanelHead crumb="Nueva tarea" close={close} />
+      <PanelHead project={project} crumb={project ? "Nueva tarea" : "Nuevo proyecto"} close={close} />
       <form action={act} className="new-task">
         <input type="hidden" name="op" value="create" />
         <input type="hidden" name="ret" value={ret} />
@@ -469,7 +481,7 @@ function NewTask({ ret, close, projects, project }: { ret: string; close: string
           <select name="priority" defaultValue="2" aria-label="Prioridad">
             <option value="0">Urgente</option><option value="1">Alta</option><option value="2">Media</option><option value="3">Baja</option>
           </select>
-          <input name="project" list="projects-list" defaultValue={project ?? ""} placeholder="Proyecto" aria-label="Proyecto"
+          <input name="project" list="projects-list" defaultValue={project ?? ""} placeholder={project ? "Proyecto" : "nombre-del-proyecto"} aria-label="Proyecto"
             required pattern="[a-z0-9][a-z0-9\-]{0,39}" title="minúsculas, números y guiones" />
           <datalist id="projects-list">{projects.map((x) => <option key={x} value={x} />)}</datalist>
           <input name="role" placeholder="Rol (opcional)" aria-label="Rol" />

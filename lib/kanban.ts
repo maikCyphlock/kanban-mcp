@@ -137,9 +137,15 @@ export async function recentEvents(limit = 300) {
 // Cada conexión MCP y cada vista web trabaja dentro de un proyecto (p.ej. "djesus").
 export const PROJECT_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
+export type Project = { name: string; open: number; human_review: number; updated_at: number };
+
+// Ordenados por actividad: el primero es el último proyecto tocado.
 export async function projects() {
-  const r = await (await db()).execute("select distinct project from tasks order by project");
-  return r.rows.map((x) => String(x.project));
+  const r = await (await db()).execute(
+    `select project as name, sum(status != 'done') as open, sum(status = 'human_review') as human_review, max(updated_at) as updated_at
+     from tasks group by project order by updated_at desc`,
+  );
+  return r.rows.map((x) => ({ name: String(x.name), open: Number(x.open), human_review: Number(x.human_review), updated_at: Number(x.updated_at) }));
 }
 
 export async function createTask(

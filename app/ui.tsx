@@ -7,7 +7,8 @@ export const LABEL: Record<Status, string> = {
   review: "Revisión", human_review: "Revisión humana", done: "Hecho",
 };
 export const POLICY_LABEL = { agent_then_human: "Agente → humano", human: "Solo humano", agent: "Solo agente" };
-export const key = (id: number) => `KAN-${id}`;
+export const key = (id: number, project: string) => `${project.slice(0, 3).toUpperCase()}-${id}`;
+export const hue = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 0);
 
 // Círculos estilo Linear: el relleno indica cuánto avanzó la tarea.
 const FILL: Partial<Record<Status, number>> = { in_progress: 0.5, review: 0.75, human_review: 0.75 };
