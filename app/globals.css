@@ -202,8 +202,12 @@ button:disabled { opacity: .5; cursor: not-allowed; transform: none; }
 .pill:hover { background: color-mix(in srgb, var(--warn) 14%, transparent); }
 
 /* ── board ────────────────────────────────────────────── */
-.board { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: var(--column); gap: 24px; padding: 8px 24px 32px; overflow: auto; align-items: start; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
-.col { display: grid; gap: 12px; }
+.board { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: var(--column); grid-template-rows: 1fr; gap: 24px; padding: 8px 24px 32px; overflow: auto; align-items: start; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.col { display: grid; gap: 12px; align-content: start; align-self: stretch; border-radius: var(--radius-lg); transition: background-color .12s var(--ease); }
+.col.drop-ok { background: var(--hover); box-shadow: 0 0 0 1.5px var(--accent); }
+.col.drop-no { background: color-mix(in srgb, var(--err) 6%, transparent); }
+.card.dragging { opacity: .4; }
+.board[aria-busy="true"] { cursor: progress; }
 .col h2 { display: flex; align-items: center; gap: 8px; font-size: var(--fs-md); font-weight: 500; padding: 8px 4px; position: sticky; top: 0; background: var(--bg); z-index: 1; }
 .card {
   display: grid; gap: 12px; background: var(--surface); border-radius: var(--radius-lg); padding: 16px; box-shadow: var(--shadow-card);
@@ -364,7 +368,7 @@ button:disabled { opacity: .5; cursor: not-allowed; transform: none; }
   .side { flex-direction: row; align-items: center; border-right: 0; border-bottom: 1px solid var(--line); padding: 8px; overflow-x: auto; }
   .side nav { grid-auto-flow: column; }
   .side-foot { margin: 0 0 0 auto; }
-  .board { grid-auto-flow: row; grid-auto-columns: auto; padding: 16px; }
+  .board { grid-auto-flow: row; grid-auto-columns: auto; grid-template-rows: none; padding: 16px; }
   .top { padding: 0 16px; }
   .panel { inset: 0; width: auto; border-radius: 0; }
   .panel-body { display: flex; flex-direction: column; }

@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import * as k from "@/lib/kanban";
 import { AutoRefresh } from "./auto-refresh";
+import { BoardDnd } from "./board-dnd";
 import { Avatar, LABEL, Md, POLICY_LABEL, PriorityIcon, StatusIcon, ago, hue, key, who } from "./ui";
 
 // Web = canal exclusivo de humanos. Aquí se hace la revisión humana.
@@ -78,6 +79,21 @@ async function act(fd: FormData) {
   }
   revalidatePath("/");
   redirect(`/?${q}`);
+}
+
+// Arrastrar una card: solo los movimientos que el flujo permite (soltar en En curso = tomarla).
+async function move(id: number, status: string) {
+  "use server";
+  const actor = await me();
+  if (!actor) return "Sesión caducada, vuelve a entrar";
+  try {
+    if (status === "in_progress") await k.claimTask(actor, { id });
+    else if (MOVABLE.includes(status as never)) await k.updateTask(actor, id, { status: status as (typeof MOVABLE)[number] });
+    else return "Movimiento no permitido";
+  } catch (e) {
+    return (e as Error).message;
+  }
+  revalidatePath("/");
 }
 
 export default async function Page({ searchParams }: { searchParams: Promise<Search> }) {
@@ -169,17 +185,17 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
           </a>
         </header>
 
-        <div className="board">
+        <BoardDnd move={move}>
           {columns.map((status) => {
             const col = tasks.filter((t) => t.status === status);
             return (
-              <section key={status} className="col" aria-label={LABEL[status]}>
+              <section key={status} className="col" data-col={status} aria-label={LABEL[status]}>
                 <h2><StatusIcon status={status} /> {LABEL[status]} <span className="count">{col.length}</span></h2>
                 {col.map((t) => {
                   const stale = t.status === "in_progress" && t.lease_until != null && t.lease_until < Date.now();
                   const n = (byTask.get(t.id) ?? []).filter((e) => e.kind === "comment" || e.kind.startsWith("note:")).length;
                   return (
-                    <a key={t.id} className={`card${String(t.id) === sp.t ? " sel" : ""}`} href={href({ t: String(t.id) })}>
+                    <a key={t.id} className={`card${String(t.id) === sp.t ? " sel" : ""}`} href={href({ t: String(t.id) })} data-id={t.id} data-st={t.status} draggable>
                       <div className="card-top"><span className="key">{key(t.id, t.project)}</span><Avatar id={t.assignee} size={18} /></div>
                       <div className="card-title">{t.title}</div>
                       <div className="card-meta">
@@ -197,7 +213,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
               </section>
             );
           })}
-        </div>
+        </BoardDnd>
       </main>
 
       {(detail || sp.new) && (
